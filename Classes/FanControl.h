@@ -143,6 +143,7 @@
 - (void)updateTimerForDisplayMode:(int)mode;
 - (void)fanSliderChanged:(id)sender;
 - (void)applyPerFanSettings;
+- (int)trueMinSpeedForFan:(int)fanIndex;
 - (void)updateSliderRPMLabels;
 - (void)setForcedMode:(BOOL)forced forFan:(int)fanIndex;
 - (void)toggleOCLPDaemon:(id)sender;

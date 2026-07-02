@@ -523,9 +523,8 @@ NSUserDefaults *defaults;
     _fanMenuItems = [[NSMutableArray alloc] init];
 
     for (int i = 0; i < g_numFans; i++) {
-        int hwMin = [smcWrapper get_min_speed:i];
+        int hwMin = [self trueMinSpeedForFan:i];
         int hwMax = [smcWrapper get_max_speed:i];
-        if (hwMin <= 0) hwMin = 800;
         if (hwMax <= hwMin) hwMax = hwMin + 4000;
 
         NSString *descr = [smcWrapper get_fan_descr:i];
@@ -682,9 +681,10 @@ NSUserDefaults *defaults;
 
     [FanControl setRights];
 
-    // Determine hardware minimum to decide auto vs forced mode
-    int hwMin = [smcWrapper get_min_speed:fanIndex];
-    if (hwMin <= 0) hwMin = 800;
+    // Determine hardware minimum to decide auto vs forced mode.
+    // Must come from the machine-defaults snapshot: F0Mn is writable and
+    // this method writes it below, so reading it back poisons the threshold.
+    int hwMin = [self trueMinSpeedForFan:fanIndex];
 
     if (newRPM <= hwMin) {
         // Return this fan to automatic mode — clear its force bit in FS!
@@ -735,14 +735,30 @@ NSUserDefaults *defaults;
     }
 }
 
+/// The fan's real hardware minimum. F0Mn is a writable register that this
+/// app itself sets (slider drag, applyPerFanSettings, boot daemon), so
+/// reading it back via get_min_speed cannot be trusted as the hardware
+/// floor: once a higher value has been written, every later read returns
+/// it, the auto-vs-forced threshold creeps upward, and saved RPMs get
+/// clamped against a false minimum. The machine-defaults snapshot in
+/// Machines.plist was taken before anything wrote to the SMC.
+-(int)trueMinSpeedForFan:(int)fanIndex {
+    NSArray *fans = _machineDefaultsDict[@"Fans"];
+    if ([fans isKindOfClass:[NSArray class]] && fanIndex < (int)[fans count]) {
+        int v = [fans[fanIndex][PREF_FAN_MINSPEED] intValue];
+        if (v > 0) return v;
+    }
+    int v = [smcWrapper get_min_speed:fanIndex];
+    return (v > 0) ? v : 800;
+}
+
 /// Apply saved per-fan RPM values to SMC (used on launch and wake).
 /// Sets both forced mode + target speed (for real control) and minimum floor.
 -(void)applyPerFanSettings {
     [FanControl setRights];
     for (int i = 0; i < g_numFans; i++) {
-        int hwMin = [smcWrapper get_min_speed:i];
+        int hwMin = [self trueMinSpeedForFan:i];
         int hwMax = [smcWrapper get_max_speed:i];
-        if (hwMin <= 0) hwMin = 800;
         if (hwMax <= hwMin) hwMax = hwMin + 4000;
 
         NSString *prefKey = [NSString stringWithFormat:@"fan_%d_min_rpm", i];
